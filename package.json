@@ -1,0 +1,12 @@
+{
+  "name": "lab7-cicd-app",
+  "version": "1.0.0",
+  "description": "Sample app for CI/CD with Jenkins and GitHub Actions",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "build": "node scripts/build.js",
+    "test": "node --test test/app.test.js"
+  },
+  "license": "MIT"
+}
