@@ -5,8 +5,8 @@ pipeline {
 
     environment {
         IMAGE_NAME  = 'lab7-cicd-app'
-        REGISTRY    = 'docker.io/youruser'          // change me
-        REGISTRY_CREDS = 'dockerhub-credentials'    // Jenkins username/password credential ID
+        REGISTRY    = 'docker.io/omkaartehckie'          // change me
+        REGISTRY_CREDS = 'dockerhub-24481358'    // Jenkins username/password credential ID
     }
 
     options {
