@@ -1,12 +1,18 @@
 pipeline {
     agent any
 
-    tools { nodejs 'node20' }   // Configure a NodeJS installation named "node20" in Manage Jenkins > Tools
+    tools { nodejs 'node20' }   // NodeJS installation named "node20" in Manage Jenkins > Tools
+
+    parameters {
+        booleanParam(name: 'ENABLE_DOCKER', defaultValue: false,
+                     description: 'Build and push the Docker image (needs Docker CLI on the agent)')
+    }
 
     environment {
-        IMAGE_NAME  = 'lab7-cicd-app'
-        REGISTRY    = 'docker.io/omkaartehckie'          // change me
-        REGISTRY_CREDS = 'dockerhub-credentials'    // Jenkins username/password credential ID
+        IMAGE_NAME     = 'lab7-cicd-app'
+        REGISTRY       = 'docker.io/omkaartehckie'
+        REGISTRY_CREDS = 'dockerhub-credentials'   // Username/password credential ID (Docker Hub)
+        DEPLOY_ROOT    = '/var/jenkins_home/deploy'
     }
 
     options {
@@ -16,10 +22,6 @@ pipeline {
     }
 
     stages {
-        stage('Checkout') {
-            steps { checkout scm }
-        }
-
         stage('Test') {
             steps { sh 'npm test' }
         }
@@ -32,15 +34,16 @@ pipeline {
         }
 
         stage('Docker Build & Push') {
-            when { branch 'main' }
+            when { allOf { branch 'main'; expression { params.ENABLE_DOCKER } } }
             steps {
-                script {
-                    def tag = "${REGISTRY}/${IMAGE_NAME}:${env.BUILD_NUMBER}"
-                    docker.withRegistry('https://index.docker.io/v1/', REGISTRY_CREDS) {
-                        def img = docker.build(tag)
-                        img.push()
-                        img.push('latest')
-                    }
+                withCredentials([usernamePassword(credentialsId: REGISTRY_CREDS,
+                                                  usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+                    sh '''
+                        echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+                        docker build -t ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} -t ${REGISTRY}/${IMAGE_NAME}:latest .
+                        docker push ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}
+                        docker push ${REGISTRY}/${IMAGE_NAME}:latest
+                    '''
                 }
             }
         }
@@ -49,25 +52,29 @@ pipeline {
             when { branch 'main' }
             steps {
                 sh '''
-                    docker rm -f ${IMAGE_NAME}-staging || true
-                    docker run -d --name ${IMAGE_NAME}-staging -p 3001:3000 ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}
-                    sleep 3
-                    curl -f http://localhost:3001/health
+                    rm -rf ${DEPLOY_ROOT}/staging && mkdir -p ${DEPLOY_ROOT}/staging
+                    cp -r dist/. ${DEPLOY_ROOT}/staging/
+                    node scripts/smoke.js ${DEPLOY_ROOT}/staging 3001
                 '''
             }
         }
 
         stage('Approve Production') {
             when { branch 'main' }
-            steps { input message: 'Deploy to production?', ok: 'Deploy' }
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    input message: 'Deploy to production?', ok: 'Deploy'
+                }
+            }
         }
 
         stage('Deploy to Production') {
             when { branch 'main' }
             steps {
                 sh '''
-                    docker rm -f ${IMAGE_NAME}-prod || true
-                    docker run -d --name ${IMAGE_NAME}-prod -p 3000:3000 ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}
+                    rm -rf ${DEPLOY_ROOT}/production && mkdir -p ${DEPLOY_ROOT}/production
+                    cp -r dist/. ${DEPLOY_ROOT}/production/
+                    node scripts/smoke.js ${DEPLOY_ROOT}/production 3002
                 '''
             }
         }
@@ -79,4 +86,3 @@ pipeline {
         always  { cleanWs() }
     }
 }
-
